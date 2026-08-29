@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moticgigs - Login & Signup</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--primary:#2563eb;--secondary:#16a34a;--bg:#f8fafc;--card:#fff;--text:#1e293b;--border:#e2e8f0}
+*{box-sizing:border-box;font-family:'Poppins',sans-serif}
+body{background:var(--bg);display:flex;justify-content:center;align-items:center;min-height:100vh;margin:0}
+.card{background:var(--card);padding:30px;border-radius:16px;border:1px solid var(--border);width:95%;max-width:420px}
+h2{text-align:center;margin-bottom:20px}
+input{width:100%;padding:12px;border-radius:8px;border:1px solid var(--border);margin:8px 0}
+.btn{width:100%;padding:12px;border:none;border-radius:8px;font-weight:600;cursor:pointer;background:var(--primary);color:#fff;margin-top:10px}
+.btn-green{background:var(--secondary)}
+.toggle{text-align:center;margin-top:15px;font-size:14px}
+.toggle a{color:var(--primary);cursor:pointer;font-weight:600;text-decoration:none}
+.hidden{display:none}
+.toast{position:fixed;bottom:20px;right:20px;background:var(--secondary);color:#fff;padding:12px 18px;border-radius:8px;display:none;font-weight:600;z-index:999}
+.otp-box{display:flex;gap:8px}
+.otp-box input{text-align:center;font-size:18px}
+</style>
+</head>
+<body>
+
+<div class="card" id="signupCard">
+  <h2>Create Account</h2>
+  <div id="signupStep1">
+    <input type="text" id="suUsername" placeholder="Username" required>
+    <input type="email" id="suEmail" placeholder="Email" required>
+    <input type="password" id="suPassword" placeholder="Password" required>
+    <input type="password" id="suRePassword" placeholder="Re-type Password" required>
+    <button class="btn" onclick="sendOTP()">Request OTP</button>
+  </div>
+  <div id="signupStep2" class="hidden">
+    <p>We sent a 6-digit code to <b id="emailShow"></b></p>
+    <div class="otp-box">
+      <input type="number" id="otp1" maxlength="1"><input type="number" id="otp2" maxlength="1">
+      <input type="number" id="otp3" maxlength="1"><input type="number" id="otp4" maxlength="1">
+      <input type="number" id="otp5" maxlength="1"><input type="number" id="otp6" maxlength="1">
+    </div>
+    <button class="btn btn-green" onclick="verifyOTP()">Verify & Create Account</button>
+  </div>
+  <div class="toggle">Already have an account? <a onclick="showLogin()">Login</a></div>
+</div>
+
+<div class="card hidden" id="loginCard">
+  <h2>Login</h2>
+  <input type="email" id="liEmail" placeholder="Email" required>
+  <input type="password" id="liPassword" placeholder="Password" required>
+  <button class="btn" onclick="loginUser()">Login</button>
+  <div class="toggle">Don't have an account? <a onclick="showSignup()">Sign Up</a></div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+const REDIRECT_URL = "https://moticgig-7iptrgwgt-marknzubechi60-7559s-projects.vercel.app/";
+let currentOTPData = {}; 
+
+function showToast(msg){ let t=document.getElementById('toast'); t.innerText=msg; t.style.display='block'; setTimeout(()=>t.style.display='none',3000); }
+function showLogin(){ document.getElementById('signupCard').classList.add('hidden'); document.getElementById('loginCard').classList.remove('hidden'); }
+function showSignup(){ document.getElementById('loginCard').classList.add('hidden'); document.getElementById('signupCard').classList.remove('hidden'); }
+
+// 1. SEND OTP - NOW CALLS OUR VERCEL API
+async function sendOTP(){
+  let username = document.getElementById('suUsername').value.trim();
+  let email = document.getElementById('suEmail').value.trim();
+  let pass = document.getElementById('suPassword').value;
+  let repass = document.getElementById('suRePassword').value;
+
+  if(!username || !email || !pass) return showToast("Fill all fields");
+  if(pass !== repass) return showToast("Passwords do not match");
+
+  localStorage.setItem('temp_user', JSON.stringify({username,email,pass}));
+  document.getElementById('emailShow').innerText = email;
+  
+  try{
+    let res = await fetch("/api/send-otp", { // CHANGED: now calls our own backend
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ email })
+    });
+    let data = await res.json();
+    if(data.pinId){
+      currentOTPData.pinId = data.pinId;
+      document.getElementById('signupStep1').classList.add('hidden');
+      document.getElementById('signupStep2').classList.remove('hidden');
+      showToast("OTP Sent to your email");
+    } else {
+      showToast(data.message || data.error || "Failed to send OTP");
+    }
+  }catch(e){ showToast("Network error") }
+}
+
+// 2. VERIFY OTP - NOW CALLS OUR VERCEL API
+async function verifyOTP(){
+  let otp = "";
+  for(let i=1;i<=6;i++) otp += document.getElementById('otp'+i).value;
+  if(otp.length !== 6) return showToast("Enter 6 digit OTP");
+
+  try{
+    let res = await fetch("/api/verify-otp", { // CHANGED
+      method: "POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({ pinId: currentOTPData.pinId, pin: otp })
+    });
+    let data = await res.json();
+    if(data.verified){
+      let tempUser = JSON.parse(localStorage.getItem('temp_user'));
+      let users = JSON.parse(localStorage.getItem('motic_users') || '[]');
+      if(users.find(u => u.email === tempUser.email)) return showToast("Email already exists");
+      users.push(tempUser);
+      localStorage.setItem('motic_users', JSON.stringify(users));
+      localStorage.setItem('motic_logged_in', JSON.stringify(tempUser));
+      localStorage.removeItem('temp_user');
+      showToast("Account Created! Redirecting...");
+      setTimeout(()=>{ window.location.href = REDIRECT_URL; }, 1500);
+    } else {
+      showToast("Invalid OTP");
+    }
+  }catch(e){ showToast("Verification failed") }
+}
+
+// 3. LOGIN
+function loginUser(){
+  let email = document.getElementById('liEmail').value;
+  let pass = document.getElementById('liPassword').value;
+  let users = JSON.parse(localStorage.getItem('motic_users') || '[]');
+  let user = users.find(u => u.email === email && u.pass === pass);
+  if(user){
+    localStorage.setItem('motic_logged_in', JSON.stringify(user));
+    showToast("Login Success! Redirecting...");
+    setTimeout(()=>{ window.location.href = REDIRECT_URL; }, 1500);
+  } else {
+    showToast("Invalid email or password");
+  }
+}
+
+document.querySelectorAll('.otp-box input').forEach((input, i, arr) => {
+  input.addEventListener('input', () => {
+    if(input.value.length === 1 && i < arr.length -1) arr[i+1].focus();
+  });
+});
+</script>
+</body>
+</html>
